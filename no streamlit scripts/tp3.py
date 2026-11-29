@@ -193,7 +193,7 @@ if 0 < n <= len(Tokens):
             probability = freq / history_counts[history]
             print(f"{' '.join(gram)}\t\t{freq}\t\t{round(probability, 6)}")
 
-        # Optional Bigram Summary Statistics
+        # Bigram Summary Statistics
         if n == 2:
             print("\nBigram Statistics:")
             print(f"Total bigrams (including repetitions): {len(ngrams)}")

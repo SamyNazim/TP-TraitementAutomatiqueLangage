@@ -6,7 +6,7 @@ import nltk
 
 import matplotlib
 
-matplotlib.use("Agg")  # Non-interactive backend (Qt5Agg from the TP does not work inside Streamlit)
+matplotlib.use("Agg")  
 import matplotlib.pyplot as plt
 import pandas as pd
 import streamlit as st
@@ -36,11 +36,6 @@ ExpReg = nltk.RegexpTokenizer(
 )
 TOKENIZER = ExpReg
 
-# Sentence separators required by the TP: ?, ., ! and newline (\n).
-# A period is a separator unless it is glued to a word character on BOTH sides
-# (so $1.13bn, 2020.45, 325.5p, 3.817.69, dot.com and Plus.net stay inside their sentence),
-# or it closes an acronym such as U.S.T.H.B. / i.e. / e.g., or a title (Mr., Dr., St., vs.).
-# A period followed by a quote or bracket, by "..." or by no space at all still ends the sentence.
 SENTENCE_SPLITTER = re.compile(
     r"""[?!\n]+|(?<!\.[A-Za-z])(?<!\bMr)(?<!\bMrs)(?<!\bMs)(?<!\bDr)(?<!\bSt)(?<!\bvs)(?:(?<!\w)\.|\.(?!\w))"""
 )
@@ -147,7 +142,7 @@ def selected_stemmers(algorithm):
 
 
 # ---------------------------------------------------------------------------
-# N-gram language model (TP N°3)
+# N-gram language model 
 # ---------------------------------------------------------------------------
 NGRAM_NAMES = {1: "Unigram", 2: "Bigram", 3: "Trigram", 4: "Quadrigram"}
 NGRAM_MODELS = ["Unigram", "Bigram", "Trigram", "Quadrigram"]
@@ -163,8 +158,7 @@ def count_ngrams(tokens, n):
 
 
 def build_ngram_model(tokens, n):
-    """Frequencies and probabilities of the n-grams of a token list (formulas of the TP).
-
+    """
     Unigram : P(w_n)              = C(w_n) / N
     N-gram  : P(w_n | history)    = C(history + w_n) / C(history)   (bigram: C(w_{n-1} w_n) / C(w_{n-1}))
     """
