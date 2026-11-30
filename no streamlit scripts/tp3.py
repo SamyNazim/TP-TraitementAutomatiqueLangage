@@ -9,16 +9,16 @@ Dataset = os.path.join(os.path.dirname(__file__), "bbc")
 # Tokenizer: recognizes words, numbers, abbreviations and special expressions.
 ExpReg = nltk.RegexpTokenizer(
     r"""(?ix)
-    u\.s\.t\.h\.b\.                                        # project-specific acronym
-    | precision[@-]\d+(?:\.\d+)?                           # precision@10, precision-0.5
+    u\.s\.t\.h\.b\.                                        
+    | precision[@-]\d+(?:\.\d+)?                           
     | state-of-the-art
-    | (?:https?://|www\.)[^\s<>"')]+[^\s<>"')\.,;:!?]      # URLs
-    | (?:[a-z]\.){2,}                                      # U.K., i.e., e.g., A.D.
-    | (?:mr|mrs|ms|dr|prof|inc|ltd)\.(?=\s+[A-Z0-9]|\s*$)  # Mr. Smith, Acme Inc.
-    | [£$€]\d+(?:,\d{3})*(?:\.\d+)?(?:bn|m|k|million|billion|trillion)?(?![\w])  # £35bn, $1.3m, £100,000
-    | \d+(?:[.,-]\d+)*(?:%|€|bn|m|k|am|pm|st|nd|rd|th)?(?![\w]|['’]\w)  # 2020  2020.45  2020-45  2020,45  6-3  10%  5bn  20th  4€
-    | [a-z]+(?:\.[a-z]+)+(?![\w.])                        # dot.com, Plus.net
-    | \w+(?:[-@]\w+)*                                      # e-mail, Kilroy-Silk, State-of-the-art (apostrophes split: don't -> don, t)
+    | (?:https?://|www\.)[^\s<>"')]+[^\s<>"')\.,;:!?]      
+    | (?:[a-z]\.){2,}                                      
+    | (?:mr|mrs|ms|dr|prof|inc|ltd)\.(?=\s+[A-Z0-9]|\s*$)  
+    | [£$€]\d+(?:,\d{3})*(?:\.\d+)?(?:bn|m|k|million|billion|trillion)?(?![\w])  
+    | \d+(?:[.,-]\d+)*(?:%|€|bn|m|k|am|pm|st|nd|rd|th)?(?![\w]|['’]\w)  
+    | [a-z]+(?:\.[a-z]+)+(?![\w.])                        
+    | \w+(?:[-@]\w+)*                                      
     """
 )
 
@@ -146,7 +146,7 @@ print("\nNumber of unique tokens:", len(Vocabulary))
 
 # N-GRAM ANALYSIS
 
-# 1. Choose N-gram size
+# Choose N-gram size
 print("\nChoose N-gram:")
 print("1. Unigram\n2. Bigram\n3. Trigram\n4. Quadrigram\n5. Custom N-gram")
 choice = input("Your choice: ").strip()
@@ -163,7 +163,7 @@ else:
     print("Invalid choice.")
     exit()
 
-# 2. Process tokens if valid
+# Process tokens if valid
 if 0 < n <= len(Tokens):
     # Generate N-grams of length n
     ngrams = [tuple(Tokens[i:i + n]) for i in range(len(Tokens) - n + 1)]
