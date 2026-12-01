@@ -5,8 +5,10 @@ from pathlib import Path
 import nltk
 
 import matplotlib
+from itertools import permutations
+from math import prod
 
-matplotlib.use("Agg")  # Non-interactive backend (Qt5Agg from the TP does not work inside Streamlit)
+matplotlib.use("Agg")  
 import matplotlib.pyplot as plt
 import pandas as pd
 import streamlit as st
@@ -36,11 +38,6 @@ ExpReg = nltk.RegexpTokenizer(
 )
 TOKENIZER = ExpReg
 
-# Sentence separators required by the TP: ?, ., ! and newline (\n).
-# A period is a separator unless it is glued to a word character on BOTH sides
-# (so $1.13bn, 2020.45, 325.5p, 3.817.69, dot.com and Plus.net stay inside their sentence),
-# or it closes an acronym such as U.S.T.H.B. / i.e. / e.g., or a title (Mr., Dr., St., vs.).
-# A period followed by a quote or bracket, by "..." or by no space at all still ends the sentence.
 SENTENCE_SPLITTER = re.compile(
     r"""[?!\n]+|(?<!\.[A-Za-z])(?<!\bMr)(?<!\bMrs)(?<!\bMs)(?<!\bDr)(?<!\bSt)(?<!\bvs)(?:(?<!\w)\.|\.(?!\w))"""
 )
@@ -147,7 +144,7 @@ def selected_stemmers(algorithm):
 
 
 # ---------------------------------------------------------------------------
-# N-gram language model (TP N°3)
+# N-gram language model 
 # ---------------------------------------------------------------------------
 NGRAM_NAMES = {1: "Unigram", 2: "Bigram", 3: "Trigram", 4: "Quadrigram"}
 NGRAM_MODELS = ["Unigram", "Bigram", "Trigram", "Quadrigram"]
@@ -163,8 +160,7 @@ def count_ngrams(tokens, n):
 
 
 def build_ngram_model(tokens, n):
-    """Frequencies and probabilities of the n-grams of a token list (formulas of the TP).
-
+    """
     Unigram : P(w_n)              = C(w_n) / N
     N-gram  : P(w_n | history)    = C(history + w_n) / C(history)   (bigram: C(w_{n-1} w_n) / C(w_{n-1}))
     """
@@ -195,141 +191,6 @@ def build_ngram_model(tokens, n):
         "rows": rows,
         "repeated": ngrams_total - len(ngram_counts),
     }
-
-
-# ---------------------------------------------------------------------------
-# Interpolated N-gram language model: text completion (Part 4)
-# ---------------------------------------------------------------------------
-MAX_ORDER = 4
-DEFAULT_LAMBDAS = {1: 0.1, 2: 0.2, 3: 0.3, 4: 0.4}
-
-
-@st.cache_resource(show_spinner=False)
-def train_interpolation_model(cache_key, _text, lowercase):
-    """Count the 1- to 4-grams of the whole selected data.
-
-    `cache_key` identifies the data (the large `_text` is not hashed by Streamlit).
-    Sentence markers are always added: they are needed to start and end a generated sentence.
-    The history count C(w_{n-k+1..n-1}) of an order-k model is simply the count of the (k-1)-gram,
-    so only the four n-gram counters need to be stored."""
-    tokens = tokenize_text(_text, lowercase=lowercase, sentence_markers=True)
-    counts = {n: count_ngrams(tokens, n) for n in range(1, MAX_ORDER + 1)}
-    vocab = [gram[0] for gram in counts[1]]
-    return {
-        "counts": counts,
-        "total": len(tokens),
-        "vocab": vocab,
-        "vocab_set": set(vocab),
-    }
-
-
-def order_contexts(model, context):
-    """Orders usable for this context: (order k, history tuple, C(history)).
-
-    Order 1 always works. Order k >= 2 needs a history of k-1 tokens that was seen in the data;
-    otherwise it is skipped (the remaining weights are renormalised)."""
-    usable = [(1, (), model["total"])]
-    for k in range(2, MAX_ORDER + 1):
-        if len(context) < k - 1:
-            continue
-        history = tuple(context[-(k - 1):])
-        history_count = model["counts"][k - 1].get(history, 0)
-        if history_count > 0:
-            usable.append((k, history, history_count))
-    return usable
-
-
-def usable_weights(usable, lambdas):
-    """Renormalise the lambdas over the usable orders so that they sum to 1."""
-    total = sum(lambdas[k] for k, _, _ in usable)
-    if total <= 0:
-        return {k: 1 / len(usable) for k, _, _ in usable}
-    return {k: lambdas[k] / total for k, _, _ in usable}
-
-
-def next_word_probabilities(model, context, lambdas):
-    """P(w | context) = sum_k lambda_k * C(h_k + w) / C(h_k) for every word w of the vocabulary."""
-    usable = order_contexts(model, context)
-    weights = usable_weights(usable, lambdas)
-    counts = model["counts"]
-
-    probabilities = {}
-    for word in model["vocab"]:
-        if word == "<s>":
-            continue
-        probability = 0.0
-        for k, history, history_count in usable:
-            freq = counts[k].get(history + (word,), 0)
-            if freq:
-                probability += weights[k] * freq / history_count
-        if probability > 0:
-            probabilities[word] = probability
-    return probabilities, usable, weights
-
-
-def prompt_to_context(prompt, lowercase):
-    """Turn the typed text into a token context starting with <s>."""
-    context = []
-    for index, sentence in enumerate(split_sentences(prompt, lowercase, sentence_markers=False)):
-        if index > 0:
-            context.append("</s>")
-        context.append("<s>")
-        context.extend(sentence)
-    if not context:
-        context = ["<s>"]
-    return context
-
-
-COMPLETION_WORDS = 15  # maximum number of words added to the typed text
-
-
-def generate_completion(model, context, lambdas=DEFAULT_LAMBDAS, num_words=COMPLETION_WORDS, only_order=None):
-    """Extend the context with the most probable next word until </s>.
-
-    With only_order=k, the pure k-gram model is used (it stops when its history was never seen);
-    otherwise the interpolated model is used."""
-    context = list(context)
-    words = []
-    for _ in range(num_words):
-        probabilities, usable, _weights = next_word_probabilities(model, context, lambdas)
-        if only_order and only_order not in [k for k, _, _ in usable]:
-            break
-        if not probabilities:
-            break
-        word = max(probabilities, key=probabilities.get)
-        if word == "</s>":
-            break
-        words.append(word)
-        context.append(word)
-    return words
-
-
-NUM_ALTERNATIVES = 3  # number of different completions shown for the bigram and trigram models
-
-
-def generate_alternatives(model, context, k, num_alternatives=NUM_ALTERNATIVES):
-    """Several completions of the pure k-gram model: one per most probable first word,
-    each continued with the most probable next words."""
-    pure_lambdas = {order: 1.0 if order == k else 0.0 for order in range(1, MAX_ORDER + 1)}
-    probabilities, usable, _weights = next_word_probabilities(model, context, pure_lambdas)
-    if k not in [order for order, _, _ in usable]:
-        return []
-    ranked = sorted(probabilities.items(), key=lambda item: item[1], reverse=True)
-    alternatives = []
-    for first_word, _probability in ranked:
-        if first_word == "</s>":
-            continue
-        rest = generate_completion(
-            model, context + [first_word], pure_lambdas, COMPLETION_WORDS - 1, only_order=k
-        )
-        alternatives.append(" ".join([first_word] + rest))
-        if len(alternatives) == num_alternatives:
-            break
-    return alternatives
-
-
-def md_escape(text):
-    return re.sub(r"([\\`*_$~])", r"\\\1", text)
 
 
 def generate_wordcloud(tokens):
@@ -442,14 +303,7 @@ if use_normalized:
 else:
     variants = [("Original text", None)]
 
-for key in (
-    "token_results",
-    "stem_results",
-    "wordcloud_results",
-    "sentence_results",
-    "ngram_results",
-    "interpolation_results",
-):
+for key in ("token_results", "stem_results", "wordcloud_results", "sentence_results", "ngram_results"):
     if key not in st.session_state:
         st.session_state[key] = None
 
@@ -724,53 +578,112 @@ with st.expander("Part 3 — N-gram Language Model", expanded=True):
                 f"**{model['total']}** {label}s with **{model['unique']}** unique {label}s"
             )
 
+# ---------------------------------------------------------------------------
+# N-gram text generation
+# ---------------------------------------------------------------------------
+@st.cache_resource(show_spinner="Building the language model...", max_entries=5)
+def language_model(text, lowercase, sentence_markers, variant_name):
+    """Unigram, bigram and trigram counts, computed once per text and options."""
+    tokens = tokenize_text(text, lowercase, sentence_markers)
+    if variant_name in STEMMERS:
+        tokens = stem_tokens(tokens, STEMMERS[variant_name])
+    return [count_ngrams(tokens, n) for n in (1, 2, 3)]
+
+
+def bigram_probability(counts, previous, word):
+    """P(w_n | w_n-1) = C(w_n-1 w_n) / C(w_n-1)"""
+    unigrams, bigrams, _ = counts
+    if unigrams[(previous,)] == 0:
+        return 0
+    return bigrams[(previous, word)] / unigrams[(previous,)]
+
+
+def next_words(counts, words, lambda1):
+    """Return the 5 most probable next words."""
+    _, bigrams, trigrams = counts
+    probabilities = {}
+
+    for previous, word in bigrams:
+        if previous != words[-1]:
+            continue
+
+        # One word: Bigram model.
+        probability = bigram_probability(counts, previous, word)
+
+        # Two words or more: lambda1 * Bigram + (1 - lambda1) * Trigram
+        if len(words) >= 2:
+            history = bigrams[(words[-2], previous)]
+            trigram = trigrams[(words[-2], previous, word)] / history if history else 0
+            probability = lambda1 * probability + (1 - lambda1) * trigram
+
+        if probability > 0:
+            probabilities[word] = probability
+
+    return sorted(probabilities, key=probabilities.get, reverse=True)[:5]
+
+
+def best_sequence(counts, words):
+    """Return the most probable ordering of the words (Bigram model), or None."""
+    probabilities = {
+        order: prod(bigram_probability(counts, a, b) for a, b in zip(order, order[1:]))
+        for order in permutations(words)
+    }
+    best = max(probabilities, key=probabilities.get)
+    return " ".join(best) if probabilities[best] > 0 else None
+
+
+def escape_markdown(text):
+    """Display tokens such as </s> or $5 as plain text."""
+    return re.sub(r"([\\`*_\[\]<>$~])", r"\\\1", text)
+
+
 st.divider()
 
-# Part 4: interpolation (text completion with an interpolated N-gram model).
-with st.expander("Part 4 — Interpolation (N-gram Text Generation)", expanded=True):
-    st.caption(
-        "Type the beginning of a sentence and click Generate: it is completed by each n-gram model "
-        "(bigram, trigram, quadrigram) and by their linear interpolation "
-        f"(λ = {', '.join(str(DEFAULT_LAMBDAS[k]) for k in sorted(DEFAULT_LAMBDAS))}) "
-        f"trained on: {text_description}."
-    )
+# Part 4: next word and entire sequence estimation.
+with st.expander("Part 4 — N-gram Text Generation", expanded=True):
+    input_col, lambda_col = st.columns([4, 1])
 
-    with st.form("interpolation_form"):
-        prompt = st.text_input("Text", placeholder="e.g. the government said that")
-        submitted = st.form_submit_button("Generate")
+    with input_col:
+        typed = st.text_input("Type something").strip()
 
-    if submitted:
-        with st.spinner("Generating..."):
-            cache_key = (
-                level,
-                category if level != "Entire dataset" else "",
-                selected_name or "",
-                lowercase,
-            )
-            interpolation_model = train_interpolation_model(cache_key, selected_text, lowercase)
-            context = prompt_to_context(prompt, lowercase)
-            completions = []
-            for k in (2, 3):
-                completions.append((NGRAM_NAMES[k], generate_alternatives(interpolation_model, context, k)))
-            pure_lambdas = {order: 1.0 if order == 4 else 0.0 for order in range(1, MAX_ORDER + 1)}
-            quadrigram = generate_completion(interpolation_model, context, pure_lambdas, only_order=4)
-            completions.append((NGRAM_NAMES[4], [" ".join(quadrigram)] if quadrigram else []))
-            interpolation = generate_completion(interpolation_model, context)
-            completions.append(("Interpolation", [" ".join(interpolation)] if interpolation else []))
-        st.session_state.interpolation_results = {
-            "prompt": prompt.strip(),
-            "completions": completions,
-        }
+    with lambda_col:
+        lambda1 = st.slider(
+            r"Bigram $(\lambda_1)$",
+            min_value=0.0,
+            max_value=1.0,
+            value=0.25,
+            step=0.05,
+            help="Used from two words. The Trigram weight is 1 − λ1.",
+        )
 
-    interpolation_result = st.session_state.interpolation_results
-    if interpolation_result is not None:
-        prompt_text = md_escape(interpolation_result["prompt"])
-        for label, completions in interpolation_result["completions"]:
-            if not completions:
-                st.markdown(f"**{label}:** _no completion (this history was never seen in the data)_")
-            elif len(completions) == 1:
-                st.markdown(f"**{label}:** {prompt_text} **{md_escape(completions[0])}**")
-            else:
-                st.markdown(f"**{label}:**")
-                for completion in completions:
-                    st.markdown(f"- {prompt_text} **{md_escape(completion)}**")
+    input_words = TOKENIZER.tokenize(typed)
+    if lowercase:
+        input_words = [word.lower() for word in input_words]
+
+    if input_words:
+        for name, stemmer in variants:
+            if use_normalized:
+                st.markdown(f"#### {name} Stemmer")
+
+            counts = language_model(source_text, lowercase, sentence_markers, name)
+            words = stem_tokens(input_words, stemmer) if stemmer else input_words
+
+            # Next word estimation.
+            candidates = next_words(counts, words, lambda1)
+
+            if not candidates:
+                st.warning("No next word found for this input.")
+
+            for candidate in candidates:
+                st.markdown(f"**{escape_markdown(typed)}** {escape_markdown(candidate)}")
+
+            # Entire sequence estimation (limited to 8 words).
+            if 2 <= len(words) <= 8:
+                sequence = best_sequence(counts, words)
+
+                if sequence:
+                    st.success(escape_markdown(sequence))
+                else:
+                    st.warning("All combinations have a probability of 0.")
+            elif len(words) > 8:
+                st.info("Sequence estimation is limited to 8 words.")
