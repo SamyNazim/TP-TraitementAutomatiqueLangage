@@ -1,0 +1,10 @@
+Keep AI under human control or risk extinction, Anthropic investor warns
+
+A leading investor in Anthropic has said he does not believe any government "has realised what is actually going to happen in the next few years" if they do not take steps to regulate AI development.
+Billionaire Skype co-founder Jaan Tallinn told the BBC that if there were no action to stop artificial intelligence from exceeding human control then he expected "extinction in the next few years".
+He also called for a moratorium on the further training of AI models, warning of the risk of them being able to expand their own capabilities without human involvement.
+Tallinn, who co-founded the University of Cambridge's Centre for the Study of Existential Risk, is one of a growing number of tech industry figures to have called for better safeguards.
+Global regulations have struggled to keep pace with recent AI development, with governments around the world having diverse responses to the rise of the technology.
+"I do think there is kind of increased awareness among the governments, but I think they're still like nowhere," Tallinn told the BBC's Sunday with Laura Kuenssberg.
+"I don't think any government on this planet has now realised what is actually going to happen in the next few years unless they do something about it."
+But he said there had been steps in the right direction, citing the Trump administration - which has broadly welcomed AI development and been light-touch when it comes to regulating the industry - stopping the public release of one of Anthropic's most advanced models.

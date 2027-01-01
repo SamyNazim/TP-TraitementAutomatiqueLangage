@@ -1,0 +1,10 @@
+India wants to be a chip powerhouse. What's standing in its way?
+
+India is attempting something few countries have successfully done: build a semiconductor industry almost from scratch.
+After decades of failed attempts and policy drift, the government launched a $10bn (£7.9bn) semiconductor mission in 2021 to reduce reliance on imported chips and support its ambitions of becoming a global manufacturing hub. Five years on, chip plants are under construction, assembly units have begun production and billions of dollars in fresh investment is flowing into the sector.
+Chips, also known as semiconductors, are the backbone of all modern electronics - from smartphones to tablets and cars to computers. The AI race has significantly increased demand for certain advanced varieties that provide language models like ChatGPT with the compute power to train and process tens of thousands of simultaneous queries.
+South Korea or Taiwan spent decades building these industries. In fact, an AI-led chip frenzy recently sparked an economic boom here, pushing companies like Samsung, TSMC and SK Hynix to post record profits.
+Meanwhile, India's chip-making industry was stymied by decades of neglect - until the government launched its mission five years ago, leading to rapid change.
+The country's aspirations moved from "policy intent to execution", according to a recent report from Jefferies, a brokerage firm.
+With $20bn in investments in at least 12 manufacturing facilities and large fiscal subsidies from the government, India has managed to get a chip fabrication plant off the ground.
+Constructed by the Tata Group in partnership with Taiwan's PSMC, the unit will manufacture mature chips spanning 28nm to 110nm, widely used in cars and industrial equipment. It is expected to come on stream by 2028.
