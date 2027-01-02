@@ -5,6 +5,7 @@ from collections import Counter
 from itertools import permutations
 from math import prod
 from pathlib import Path
+from nltk.stem import PorterStemmer, LancasterStemmer, SnowballStemmer
 
 Dataset = os.path.join(os.path.dirname(__file__), "bbc")
 
@@ -18,9 +19,10 @@ ExpReg = nltk.RegexpTokenizer(
     | (?:[a-z]\.){2,}
     | (?:mr|mrs|ms|dr|prof|inc|ltd)\.(?=\s+[A-Z0-9]|\s*$)
     | [£$€]\d+(?:,\d{3})*(?:\.\d+)?(?:bn|m|k|million|billion|trillion)?(?![\w])
+    | \d+(?:[.,-]\d+)+[a-z]+(?![\w])
     | \d+(?:[.,-]\d+)*(?:%|€|bn|m|k|am|pm|st|nd|rd|th)?(?![\w]|['’]\w)
     | [a-z]+(?:\.[a-z]+)+(?![\w.])
-    | \w+(?:[-@]\w+)*
+    | \w+(?:[-@/]\w+)*
     """
 )
 
@@ -87,6 +89,19 @@ print(sorted(Vocabulary))
 print("\nNumber of unique tokens:", len(Vocabulary))
 
 
+# Stemming (optional, applied to the tokens; the tokens <s> and </s> stay unchanged)
+Choice = input("\nApply stemming? (n = no, 1 = Porter, 2 = Lancaster, 3 = Snowball): ").strip().lower()
+Stemmers = {"1": PorterStemmer(), "2": LancasterStemmer(), "3": SnowballStemmer("english")}
+Stemmer = Stemmers.get(Choice)
+
+if Stemmer is None and Choice != "n":
+    print("Invalid choice. No stemming applied.")
+if Stemmer:
+    Tokens = [t if t in ("<s>", "</s>") else Stemmer.stem(t) for t in Tokens]
+    print("Total number of tokens after stemming:", len(Tokens))
+    print("Number of unique tokens after stemming:", len(set(Tokens)))
+
+
 # N-GRAM MODELS
 WordCounts = Counter(Tokens)
 BigramCounts = Counter(zip(Tokens, Tokens[1:]))
@@ -94,8 +109,9 @@ TrigramCounts = Counter(zip(Tokens, Tokens[1:], Tokens[2:]))
 
 
 def ReadWords(prompt):
-    """Read the user's input and tokenize it like the text."""
-    return [w.lower() if Lowercase else w for w in ExpReg.tokenize(input(prompt))]
+    """Read the user's input and tokenize it like the text (lowercase, stemming)."""
+    Words = [w.lower() if Lowercase else w for w in ExpReg.tokenize(input(prompt))]
+    return [Stemmer.stem(w) for w in Words] if Stemmer else Words
 
 
 def Bigram(previous, word):
@@ -143,10 +159,10 @@ if len(Words) >= 2:
         print("Invalid choice.")
         exit()
 
-# Candidates are the words that follow the last word (markers are not words)
+# Candidates are the words that follow the last word (</s> can be a next word, <s> cannot)
 Probabilities = {}
 for previous, word in BigramCounts:
-    if previous != Words[-1] or word in ("<s>", "</s>"):
+    if previous != Words[-1] or word == "<s>":
         continue
 
     probability = Bigram(previous, word)

@@ -16,9 +16,10 @@ ExpReg = nltk.RegexpTokenizer(
     | (?:[a-z]\.){2,}
     | (?:mr|mrs|ms|dr|prof|inc|ltd)\.(?=\s+[A-Z0-9]|\s*$)
     | [£$€]\d+(?:,\d{3})*(?:\.\d+)?(?:bn|m|k|million|billion|trillion)?(?![\w])
+    | \d+(?:[.,-]\d+)+[a-z]+(?![\w])
     | \d+(?:[.,-]\d+)*(?:%|€|bn|m|k|am|pm|st|nd|rd|th)?(?![\w]|['’]\w)
     | [a-z]+(?:\.[a-z]+)+(?![\w.])
-    | \w+(?:[-@]\w+)*
+    | \w+(?:[-@/]\w+)*
     """
 )
 

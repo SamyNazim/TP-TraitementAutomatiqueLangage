@@ -41,9 +41,10 @@ ExpReg = nltk.RegexpTokenizer(
     | (?:[a-z]\.){2,}                                      # U.K., i.e., e.g., A.D.
     | (?:mr|mrs|ms|dr|prof|inc|ltd)\.(?=\s+[A-Z0-9]|\s*$)  # Mr. Smith, Acme Inc.
     | [£$€]\d+(?:,\d{3})*(?:\.\d+)?(?:bn|m|k|million|billion|trillion)?(?![\w])  # £35bn, $1.3m, £100,000
+    | \d+(?:[.,-]\d+)+[a-z]+(?![\w])
     | \d+(?:[.,-]\d+)*(?:%|€|bn|m|k|am|pm|st|nd|rd|th)?(?![\w]|['’]\w)  # 2020  2020.45  2020-45  2020,45  6-3  10%  5bn  20th  4€
     | [a-z]+(?:\.[a-z]+)+(?![\w.])                        # dot.com, Plus.net
-    | \w+(?:[-@]\w+)*                                      # e-mail, Kilroy-Silk, State-of-the-art (apostrophes split: don't -> don, t)
+    | \w+(?:[-@/]\w+)*                                      # e-mail, Kilroy-Silk, State-of-the-art (apostrophes split: don't -> don, t)
     """
 )
 TOKENIZER = ExpReg
@@ -282,9 +283,13 @@ with st.sidebar:
         ["Porter", "Lancaster", "Snowball", "All three"],
     )
     use_normalized = st.checkbox(
-        "Use Normalized Text",
+        "Use Normalized Text (also applies to Naive Bayes)",
         value=False,
-        help="Apply the selected stemmer before generating the word cloud or segmenting sentences.",
+        help=(
+            "Apply the selected stemmer to: the word cloud, sentence segmentation, the N-gram models (Part 3), "
+            "text generation (Part 4), the Naive Bayes classifier (Part 5: training and testing) "
+            "and the SGNS word embedding (Part 6, first stemmer only)."
+        ),
     )
 
 # Get the text at the selected level.
@@ -580,11 +585,14 @@ with st.expander("Part 3 — N-gram Language Model", expanded=True):
                 model["rows"],
                 columns=[label, "Frequency", "Probability P(Wn|W...)" if n > 1 else "Probability P(Wn)"],
             )
+            # lazy=False: above 150,000 rows Streamlit loads the table lazily, which removes the table's
+            # own search (magnifier) from the toolbar. Eager loading keeps it for every N-gram model.
             st.dataframe(
                 table,
                 hide_index=True,
                 use_container_width=True,
                 height=320,
+                lazy=False,
                 column_config={table.columns[2]: st.column_config.NumberColumn(format="%.4f")},
             )
             st.markdown(
@@ -612,12 +620,12 @@ def bigram_probability(counts, previous, word):
 
 
 def next_words(counts, words, lambda1):
-    """Return the 5 most probable next words (sentence markers are not words)."""
+    """Return the 5 most probable next words (</s> can be a next word, <s> cannot)."""
     _, bigrams, trigrams = counts
     probabilities = {}
 
     for previous, word in bigrams:
-        if previous != words[-1] or word in ("<s>", "</s>"):
+        if previous != words[-1] or word == "<s>":
             continue
 
         # One word: Bigram model.
@@ -635,14 +643,12 @@ def next_words(counts, words, lambda1):
     return sorted(probabilities, key=probabilities.get, reverse=True)[:5]
 
 
-def best_sequence(counts, words):
-    """Return the most probable ordering of the words (Bigram model), or None."""
-    probabilities = {
-        order: prod(bigram_probability(counts, a, b) for a, b in zip(order, order[1:]))
+def sequence_scores(counts, words):
+    """Bigram probability of every ordering of the words (identical orderings are stored once)."""
+    return {
+        " ".join(order): prod(bigram_probability(counts, a, b) for a, b in zip(order, order[1:]))
         for order in permutations(words)
     }
-    best = max(probabilities, key=probabilities.get)
-    return " ".join(best) if probabilities[best] > 0 else None
 
 
 def escape_markdown(text):
@@ -660,12 +666,15 @@ with st.expander("Part 4 — N-gram Text Generation", expanded=True):
         typed = st.text_input("Type something").strip()
 
     with lambda_col:
-        lambda1 = st.slider(
+        # number_input instead of a slider: any value between 0 and 1 can be typed (0.37, 0.123...).
+        # The step only sets what the +/- buttons add; format="%g" keeps every typed digit visible.
+        lambda1 = st.number_input(
             r"Bigram $(\lambda_1)$",
             min_value=0.0,
             max_value=1.0,
             value=0.25,
-            step=0.05,
+            step=0.01,
+            format="%g",
             help="Used from two words. The Trigram weight is 1 − λ1.",
         )
 
@@ -692,10 +701,22 @@ with st.expander("Part 4 — N-gram Text Generation", expanded=True):
 
             # Entire sequence estimation (limited to 8 words).
             if 2 <= len(words) <= 8:
-                sequence = best_sequence(counts, words)
+                scores = sequence_scores(counts, words)
+                st.markdown(f"**Number of combinations:** {len(scores)}")
+                top = sorted(
+                    ((sequence, p) for sequence, p in scores.items() if p > 0),
+                    key=lambda item: item[1],
+                    reverse=True,
+                )[:5]
 
-                if sequence:
-                    st.success(escape_markdown(sequence))
+                if top:
+                    st.dataframe(
+                        pd.DataFrame(top, columns=["Sequence", "Probability"]),
+                        hide_index=True,
+                        use_container_width=True,
+                        column_config={"Probability": st.column_config.NumberColumn(format="%.6g")},
+                    )
+                    st.success(escape_markdown(top[0][0]))
                 else:
                     st.warning("All combinations have a probability of 0.")
             elif len(words) > 8:
@@ -710,14 +731,19 @@ def get_stop_words():
     return set(stopwords.words("english"))
 
 
-def clean_words(text):
-    """Lowercase tokens without stop words (no <s> or </s> are added)."""
+def clean_words(text, stemmer_name=None):
+    """Lowercase tokens without stop words (no <s> or </s> are added).
+
+    With a stemmer name (Porter, Lancaster, Snowball) the remaining words are stemmed."""
     stop_words = get_stop_words()
-    return [word for word in TOKENIZER.tokenize(text.lower()) if word not in stop_words]
+    words = [word for word in TOKENIZER.tokenize(text.lower()) if word not in stop_words]
+    if stemmer_name:
+        words = stem_tokens(words, STEMMERS[stemmer_name])
+    return words
 
 
 @st.cache_data(show_spinner="Training the Naive Bayes classifier...")
-def train_naive_bayes(dataset_path):
+def train_naive_bayes(dataset_path, stemmer_name=None):
     """P(c) = Nc / N  and  P(w|c) = (count(w, c) + 1) / (words in c + V)
 
     Also returns, for each class, the probability of a word never seen in training: 1 / (words in c + V)."""
@@ -726,7 +752,7 @@ def train_naive_bayes(dataset_path):
 
     priors = {c: len(articles) / total_documents for c, articles in data.items()}
     word_counts = {
-        c: Counter(word for text in articles.values() for word in clean_words(text))
+        c: Counter(word for text in articles.values() for word in clean_words(text, stemmer_name))
         for c, articles in data.items()
     }
     vocabulary = set().union(*word_counts.values())
@@ -741,9 +767,9 @@ def train_naive_bayes(dataset_path):
     return priors, likelihoods, unseen
 
 
-def classify(text, priors, likelihoods, unseen):
+def classify(text, priors, likelihoods, unseen, stemmer_name=None):
     """c = argmax [ log P(c) + sum of log P(w_i | c) ]  (a product of many small probabilities would give 0)."""
-    words = clean_words(text)
+    words = clean_words(text, stemmer_name)
     scores = {}
     for c in priors:
         scores[c] = log(priors[c])
@@ -781,6 +807,10 @@ with st.expander("Part 5 — Naive Bayes classifier", expanded=True):
     class_names = ["1st Class", "2nd Class", "3rd Class", "4th Class", "5th Class"][:len(categories)]
     test_articles = load_test_articles(str(TEST_DIR), tuple(categories))
 
+    # The sidebar normalization applies here too (training and testing).
+    normalization_label = ", ".join(f"{name} Stemmer" for name, _ in variants) if use_normalized else "No"
+    st.markdown(f"**Normalization:** {normalization_label}")
+
     visual_col, train_col, number_col, test_col = st.columns(4, vertical_alignment="bottom")
 
     with visual_col:
@@ -806,44 +836,59 @@ with st.expander("Part 5 — Naive Bayes classifier", expanded=True):
 
     # Estimating P(c) and P(w|c).
     if train:
-        priors, likelihoods, _ = train_naive_bayes(str(DATASET_DIR))
+        # The class probabilities do not depend on the normalization: shown once.
+        priors, _, _ = train_naive_bayes(str(DATASET_DIR))
 
         st.markdown("#### Estimating the class probabilities P(c)")
         prior_table = pd.DataFrame([[priors[c] for c in categories]], columns=class_names)
         st.dataframe(prior_table.round(4), hide_index=True, use_container_width=True)
 
         st.markdown("#### Estimating the conditional probabilities P(w|c)")
-        table = pd.DataFrame(likelihoods)[categories]
-        table.columns = class_names
-        table.index.name = "P(w|c)"
-        st.dataframe(
-            table.sort_values(class_names[0], ascending=False).round(4),
-            use_container_width=True,
-        )
+        # One table per variant: the original words, or the selected stemmer(s) (sidebar: Use Normalized Text).
+        for name, stemmer in variants:
+            if use_normalized:
+                st.markdown(f"##### {name} Stemmer")
+            _, likelihoods, _ = train_naive_bayes(str(DATASET_DIR), name if stemmer else None)
+            table = pd.DataFrame(likelihoods)[categories]
+            table.columns = class_names
+            table.index.name = "P(w|c)"
+            # 5 decimals: many P(w|c) are below 0.001 (0.00307) and would be rounded to 0.0031 with 4.
+            st.dataframe(
+                table.sort_values(class_names[0], ascending=False),
+                use_container_width=True,
+                column_config={c: st.column_config.NumberColumn(format="%.5f") for c in class_names},
+            )
 
     # Classify the chosen test article and measure the accuracy on the whole test set.
     if test:
         if not test_articles:
             st.error(f"No test articles found in `{TEST_DIR}`")
         else:
-            model = train_naive_bayes(str(DATASET_DIR))
-            predictions = [classify(text, *model) for text, _ in test_articles]
             text, correct = test_articles[test_number - 1]
-            predicted = predictions[test_number - 1]
 
             def class_number(c):
                 return f"class n°{categories.index(c) + 1}" if c else "unknown"
 
             st.text_area("Test text", value=preview(text), height=320, disabled=True)
-            st.markdown(
-                f"**Classification result:** {class_number(predicted)}, "
-                f"**correct classification:** {class_number(correct)}"
-            )
 
-            labeled = [(p, c) for p, (_, c) in zip(predictions, test_articles) if c]
-            if labeled:
-                accuracy = 100 * sum(p == c for p, c in labeled) / len(labeled)
-                st.markdown(f"**Accuracy:** {accuracy:.2f}%")
+            # One result per variant: the original words, or the selected stemmer(s) (sidebar: Use Normalized Text).
+            for name, stemmer in variants:
+                stemmer_name = name if stemmer else None
+                model = train_naive_bayes(str(DATASET_DIR), stemmer_name)
+                predictions = [classify(t, *model, stemmer_name=stemmer_name) for t, _ in test_articles]
+                predicted = predictions[test_number - 1]
+
+                if use_normalized:
+                    st.markdown(f"##### {name} Stemmer")
+                st.markdown(
+                    f"**Classification result:** {class_number(predicted)}, "
+                    f"**correct classification:** {class_number(correct)}"
+                )
+
+                labeled = [(p, c) for p, (_, c) in zip(predictions, test_articles) if c]
+                if labeled:
+                    accuracy = 100 * sum(p == c for p, c in labeled) / len(labeled)
+                    st.markdown(f"**Accuracy:** {accuracy:.2f}%")
 
 
 # ---------------------------------------------------------------------------
@@ -950,24 +995,24 @@ def tp8_script(Sentences, Tokens, Counts, Vocabulary, Lowercase, Stemmer,
                 return Word
 
     # TRAINING DATASET
-    def Contexts(i):
-        """Context words of Tokens[i]: distance 1 (left, right), then distance 2 (left, right)..."""
-        for distance in range(1, WindowSize + 1):
-            for j in (i - distance, i + distance):
-                if 0 <= j < len(Tokens):
-                    yield Tokens[j]
-
-    def Centers():
-        """(position, word) of every center word (<s> and </s> cannot be center words)."""
-        return ((i, w) for i, w in enumerate(Tokens) if w not in MarkerTokens)
+    def Pairs():
+        """(center, context) pairs: distance 1 (left, right), then distance 2 (left, right)...
+        The window stays inside the sentence. <s> and </s> cannot be center words."""
+        for Sentence in Sentences:
+            for i, center in enumerate(Sentence):
+                if center in MarkerTokens:
+                    continue
+                for distance in range(1, WindowSize + 1):
+                    for j in (i - distance, i + distance):
+                        if 0 <= j < len(Sentence):
+                            yield center, Sentence[j]
 
     def Examples():
         """(center, context or noise word, label): each positive example is followed by its k negative examples."""
-        for i, center in Centers():
-            for context in Contexts(i):
-                yield center, context, 1
-                for _ in range(NegativeExamples):
-                    yield center, NoiseWord(center, context), 0
+        for center, context in Pairs():
+            yield center, context, 1
+            for _ in range(NegativeExamples):
+                yield center, NoiseWord(center, context), 0
 
     def ReadWord(prompt):
         """Read one word and normalize it like the text (lowercase, stemming)."""
